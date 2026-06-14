@@ -12,7 +12,8 @@
                 #:*plugin*)
   (:import-from #:barista/menu
                 #:build-menu
-                #:add-item)
+                #:add-item
+                #:add-separator)
   (:import-from #:barista/classes
                 #:join-attributed-string
                 #:get-menu-thunk)
@@ -105,8 +106,7 @@
                                               (:month 2) "-"
                                               (:day 2) "T"
                                               (:hour 2) ":"
-                                              (:min 2))
-                                    :timezone local-time:+utc-zone+)
+                                              (:min 2)))
       "--"))
 
 
@@ -115,6 +115,25 @@
   (join-attributed-string
    (list label :color :GRAY50)
    (list value-string :color (metric-color ratio))))
+
+
+(defun refresh-quota (plugin)
+  "Fetch quota data from Z.AI and update PLUGIN's slots and icon."
+  (let ((limits (get-limits)))
+    (when limits
+      (let ((5h  (getf limits :5hour))
+            (wk  (getf limits :week)))
+        (when 5h
+          (setf (get-5h-percent plugin)   (getf 5h :percentage)
+                (get-5h-reset plugin)     (getf 5h :reset-at)))
+        (when wk
+          (setf (get-week-percent plugin) (getf wk :percentage)
+                (get-week-reset plugin)   (getf wk :reset-at)))))
+    (let ((5h-ratio (percentage->ratio (get-5h-percent plugin)))
+          (wk-ratio (percentage->ratio (get-week-percent plugin))))
+      (setf (get-image plugin)
+            (render-bars-icon (list 5h-ratio wk-ratio)
+                              (icon-path))))))
 
 
 ;;; ---- menu builder ---------------------------------------------------------
@@ -133,7 +152,10 @@
       (add-item (make-metric-row "Week quota "
                                  (format nil "~D%   reset ~A"
                                          (round wk-pct) (format-reset (get-week-reset plugin)))
-                                 wk-ratio)))))
+                                 wk-ratio))
+      (add-separator)
+      (add-item "Refresh now"
+                :callback (lambda () (refresh-quota plugin))))))
 
 
 ;;; ---- plugin ---------------------------------------------------------------
@@ -153,20 +175,4 @@
                   (let ((p *plugin*))
                     (lambda () (build-quota-menu p))))
             (setf (get-menu-ready *plugin*) t))
-          ;; Fetch quota data.
-          (let ((limits (get-limits)))
-            (when limits
-              (let ((5h  (getf limits :5hour))
-                    (wk  (getf limits :week)))
-                (when 5h
-                  (setf (get-5h-percent *plugin*)   (getf 5h :percentage)
-                        (get-5h-reset *plugin*)     (getf 5h :reset-at)))
-                (when wk
-                  (setf (get-week-percent *plugin*) (getf wk :percentage)
-                        (get-week-reset *plugin*)   (getf wk :reset-at))))))
-          ;; Render bar-chart icon with 2 bars.
-          (let ((5h-ratio (percentage->ratio (get-5h-percent *plugin*)))
-                (wk-ratio (percentage->ratio (get-week-percent *plugin*))))
-            (setf (get-image *plugin*)
-                  (render-bars-icon (list 5h-ratio wk-ratio)
-                                    (icon-path))))))
+          (refresh-quota *plugin*)))
