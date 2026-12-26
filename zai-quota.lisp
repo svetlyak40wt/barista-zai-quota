@@ -1,4 +1,5 @@
-(ql:quickload '(:dexador :yason :alexandria :local-time)
+(ql:quickload '(:dexador :yason :alexandria :local-time
+                :local-time-duration :humanize-duration)
               :silent t)
 
 
@@ -98,15 +99,16 @@
   (max 0.0 (min 1.0 (/ (float (or p 0)) 100.0))))
 
 
-(defun format-reset (timestamp)
-  "Format a TIMESTAMP (or NIL) as an ISO-8601 string."
+(defun format-reset (timestamp now)
+  "Describe the reset at TIMESTAMP relative to NOW, or return a placeholder for NIL."
   (if timestamp
-      (local-time:format-timestring nil timestamp
-                                    :format '(:year "-"
-                                              (:month 2) "-"
-                                              (:day 2) "T"
-                                              (:hour 2) ":"
-                                              (:min 2)))
+      (let ((seconds (- (local-time:timestamp-to-unix timestamp)
+                        (local-time:timestamp-to-unix now))))
+        (if (plusp seconds)
+            (format nil "in ~A"
+                    (humanize-duration:humanize-duration
+                     (local-time-duration:duration :sec seconds)))
+            "now"))
       "--"))
 
 
@@ -140,18 +142,21 @@
 
 (defun build-quota-menu (plugin)
   "Build the dropdown NSMenu from PLUGIN's current quota data."
-  (let* ((5h-pct   (or (get-5h-percent plugin)   0))
+  (let* ((now      (local-time:now))
+         (5h-pct   (or (get-5h-percent plugin)   0))
          (wk-pct   (or (get-week-percent plugin) 0))
          (5h-ratio (percentage->ratio 5h-pct))
          (wk-ratio (percentage->ratio wk-pct)))
     (build-menu
       (add-item (make-metric-row "5h quota   "
                                  (format nil "~D%   reset ~A"
-                                         (round 5h-pct) (format-reset (get-5h-reset plugin)))
+                                         (round 5h-pct)
+                                         (format-reset (get-5h-reset plugin) now))
                                  5h-ratio))
       (add-item (make-metric-row "Week quota "
                                  (format nil "~D%   reset ~A"
-                                         (round wk-pct) (format-reset (get-week-reset plugin)))
+                                         (round wk-pct)
+                                         (format-reset (get-week-reset plugin) now))
                                  wk-ratio))
       (add-separator)
       (add-item "Refresh now"
